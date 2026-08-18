@@ -3430,6 +3430,69 @@ window.CLRNV_CONTACT.open=open; window.CLRNV_CONTACT.close=close;
 </script>
 
 <script>
+/* ============================================================
+   CLRNV — lead delivery
+   Fill in these TWO values, nothing else.
+   ENDPOINT = the /exec URL from your Apps Script deployment
+   TOKEN    = the SHARED_TOKEN string from CLRNV-Leads.gs
+   ============================================================ */
+(function(){
+  var ENDPOINT = 'https://script.google.com/macros/s/AKfycbwsXachCWWUAkT-0IaVRsO7bfa_3rW1ZRkRe7ve-69sw9T7o2VOKEEuKfxtn7QjP3I9/exec';
+  var TOKEN    = 'pC4ydY812mKzePkQVSzUeS8fdjxzgzaYbx7l6tvv';
+
+  var READY = ENDPOINT.indexOf('http') === 0 && TOKEN.indexOf('PASTE_') !== 0;
+  var QUEUE = 'clrnv_pending_leads';
+
+  function post(payload){
+    var body = JSON.stringify(payload);
+    /* text/plain keeps this a "simple" request, so the browser skips the CORS
+       preflight that Apps Script handles badly. sendBeacon also survives the
+       visitor closing the tab the instant they hit send. */
+    try{
+      var blob = new Blob([body], {type:'text/plain;charset=UTF-8'});
+      if(navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, blob)) return true;
+    }catch(e){}
+    try{
+      fetch(ENDPOINT, {method:'POST', mode:'no-cors', keepalive:true,
+                       headers:{'Content-Type':'text/plain;charset=UTF-8'}, body:body});
+      return true;
+    }catch(e){ return false; }
+  }
+
+  function stash(payload){
+    try{
+      var q = JSON.parse(localStorage.getItem(QUEUE) || '[]');
+      q.push(payload); localStorage.setItem(QUEUE, JSON.stringify(q.slice(-25)));
+    }catch(e){}
+  }
+
+  /* anything that failed to send last visit goes out on the next page load */
+  function flush(){
+    if(!READY) return;
+    var q;
+    try{ q = JSON.parse(localStorage.getItem(QUEUE) || '[]'); }catch(e){ return; }
+    if(!q.length) return;
+    try{ localStorage.removeItem(QUEUE); }catch(e){}
+    q.forEach(function(p){ post(p); });
+  }
+
+  window.CLRNV_CONTACT = window.CLRNV_CONTACT || {};
+  window.CLRNV_CONTACT.onSubmit = function(payload){
+    payload.token = TOKEN;
+    payload.page  = location.pathname;
+    if(!READY){
+      console.warn('CLRNV: lead endpoint not configured — nothing was sent.', payload);
+      return;
+    }
+    if(!post(payload)) stash(payload);
+  };
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', flush);
+  else flush();
+})();
+</script>
+
+<script>
 /* CLRNV — funnel bridge: retire the dead local capture, route it into the overlay */
 (function(){
   function go(id, vol){
